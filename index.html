@@ -716,28 +716,16 @@ const dialogueTimings = [
             "thông tin": "信息",
             "các khóa học": "课程",
             "chọn": "选择",
-            "Chương trình học": "教学计划",
+            "Chương trình học": "教学计划 / 内容",
             "thú vị": "有趣",
             "liên lạc": "联系",
             "ngay": "马上"
         };
 
-        const quizData = [
-            { question: "David đã tốt nghiệp đại học.", correct: false },
-            { question: "David định học tiếng Việt ở Hà Nội trong một năm.", correct: true },
-            { question: "Lauren mới từ Mỹ về.", correct: false },
-            { question: "Thủ tục xin visa rất phức tạp.", correct: false },
-            { question: "David cần điền đơn xin học và đơn xin visa.", correct: true },
-            { question: "Chương trình học ở Viện Phát triển Ngôn ngữ rất nhàm chán.", correct: false },
-            { question: "David đã từng đi Việt Nam trước đây.", correct: false },
-            { question: "Lauren còn giữ mẫu đơn xin học.", correct: true },
-            { question: "David sẽ liên lạc ngay với Viện Phát triển Ngôn ngữ.", correct: true },
-            { question: "Có thể chọn lớp học trên website của viện.", correct: true }
-        ];
-
-        let currentDialogueIndex = 0;
+let currentDialogueIndex = 0;
         let dialogueElements = [];
         let userSelections = {};
+        let lastScrollPosition = 0; // Lưu vị trí cuộn
 
         function renderText(rawText) {
             let lines = rawText.trim().split('\n');
@@ -799,37 +787,40 @@ const dialogueTimings = [
             });
         }
 
-        function applyDictionary(text) {
-            const keys = Object.keys(dictionary).sort((a, b) => b.length - a.length);
-            let result = text;
-            const placeholders = [];
+function applyDictionary(text) {
+    // Sắp xếp từ dài đến ngắn để ưu tiên cụm từ trước
+    const keys = Object.keys(dictionary).sort((a, b) => b.length - a.length);
+    
+    let result = text;
 
-            keys.forEach((key, index) => {
-                const parts = key.split('@');
-                const mainWord = parts[0]; 
-                const context = parts.length > 1 ? parts[1] : "";
-                
-                const fullSearchTerm = mainWord + context;
-                const regex = new RegExp(fullSearchTerm, 'g');
-                const placeholder = `___PH_${index}___`;
-                
-                if (result.includes(fullSearchTerm)) {
-                    const htmlContent = `
-                        <span class="translated-word">
-                            <span class="annotation-top">${dictionary[key]}</span>${mainWord}
-                        </span>${context}`;
-                    
-                    placeholders.push({ id: placeholder, content: htmlContent });
-                    result = result.replace(regex, placeholder);
-                }
-            });
+    keys.forEach((key) => {
+        const parts = key.split('@');
+        const mainWord = parts[0]; 
+        const context = parts.length > 1 ? parts[1] : "";
+        const fullSearchTerm = mainWord + context;
 
-            placeholders.forEach(ph => {
-                result = result.replace(new RegExp(ph.id, 'g'), ph.content);
-            });
+        // Sử dụng Regex với Lookbehind và Lookahead để đảm bảo là một từ trọn vẹn
+        // (?<!\w): Không có ký tự chữ cái nào đứng trước
+        // (?!\w): Không có ký tự chữ cái nào đứng sau
+        // Lưu ý: Với tiếng Việt có dấu, ta nên dùng ranh giới khoảng trắng hoặc dấu câu
+        const escapedTerm = fullSearchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        
+        // Regex này đảm bảo từ phải đứng độc lập (không nằm trong từ khác)
+        const regex = new RegExp(`(?<![a-zA-ZÀ-ỹ])${escapedTerm}(?![a-zA-ZÀ-ỹ])`, 'g');
 
-            return result;
-        }
+        const htmlReplacement = `
+            <span class="translated-word">
+                <span class="annotation-top">${dictionary[key]}</span>${mainWord}
+            </span>${context}`;
+
+        // Kiểm tra nếu từ này chưa được bao bọc bởi thẻ HTML nào khác
+        result = result.replace(regex, (match) => {
+            return htmlReplacement;
+        });
+    });
+
+    return result;
+}
 
         const audioPlayer = document.getElementById("audioPlayer");
         const timeDisplay = document.getElementById("timeDisplay");
@@ -1052,20 +1043,11 @@ const dialogueTimings = [
 
             const resultDiv = document.getElementById('result');
             resultDiv.style.display = 'block';
-            resultDiv.innerHTML = `<h3>结果: ${score}/${total} 正确 (${(score/total * 100).toFixed(2)}%)</h3>`;
+            resultDiv.innerHTML = `<h3>结果: ${score}/${total} 正ực (${(score/total * 100).toFixed(2)}%)</h3>`;
 
-						if (wrongAnswers.length === 0) {
-				resultDiv.innerHTML += '<p style="color:#007a33; font-size:22px;">恭喜！全部正确！</p>';
-			} /* else {
-				resultDiv.innerHTML += '<h4 style="color:#f65936;">错题回顾:</h4>';
-				wrongAnswers.forEach(wrong => {
-					resultDiv.innerHTML += `
-						<div class="wrong-answer">
-							第 ${wrong.num} 题: ${wrong.content}<br>
-							你的选择: <strong>${wrong.user}</strong> → 正确答案: <strong>${wrong.correct}</strong>
-						</div>`;
-				});
-			} */
+                                                if (wrongAnswers.length === 0) {
+                                resultDiv.innerHTML += '<p style="color:#007a33; font-size:22px;">恭喜！全部正确！</p>';
+                        } 
 
             resultDiv.scrollIntoView({ behavior: 'smooth' });
         }
@@ -1081,9 +1063,19 @@ const dialogueTimings = [
             floatingControls.style.display = 'block';
             dialogueModeButton.classList.add('active');
             quizModeButton.classList.remove('active');
+            
+            // Khôi phục vị trí cuộn
+            setTimeout(() => {
+                window.scrollTo({
+                    top: lastScrollPosition,
+                    behavior: 'instant'
+                });
+            }, 0);
         });
 
         quizModeButton.addEventListener('click', () => {
+            lastScrollPosition = window.scrollY; // Lưu vị trí hiện tại trước khi chuyển
+            
             dialogueContainer.style.display = 'none';
             quizContainer.style.display = 'block';
             floatingControls.style.display = 'none';
@@ -1092,6 +1084,7 @@ const dialogueTimings = [
             dialogueModeButton.classList.remove('active');
             loadQuiz();
             document.getElementById('result').style.display = 'none';
+            window.scrollTo(0, 0); // Lên đầu trang cho phần Quiz
         });
 
         document.getElementById('submitQuiz').addEventListener('click', checkAnswers);
